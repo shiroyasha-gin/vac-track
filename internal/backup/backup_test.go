@@ -139,6 +139,44 @@ func TestStagedRestoreAndRollback(t *testing.T) {
 	}
 }
 
+func TestCommitAfterClosePreservesDatabaseSidecars(t *testing.T) {
+	t.Parallel()
+	dir, dbPath, db, manager := setup(t)
+	addVaccine(t, db, "Original")
+	backupPath := filepath.Join(dir, "backups", "original.db")
+	if _, err := manager.Create(context.Background(), backupPath); err != nil {
+		t.Fatal(err)
+	}
+	prepared, err := manager.PrepareRestore(context.Background(), backupPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Checkpoint(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	// Simulate leftover sidecars an unclean shutdown could leave behind.
+	if err := os.WriteFile(dbPath+"-wal", []byte("wal"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(dbPath+"-shm", []byte("shm"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := prepared.CommitAfterClose(); err != nil {
+		t.Fatal(err)
+	}
+	for _, suffix := range []string{"-wal", "-shm"} {
+		if _, err := os.Stat(prepared.RecoveryPath() + suffix); err != nil {
+			t.Fatalf("recovery sidecar %s: %v", suffix, err)
+		}
+		if _, err := os.Stat(dbPath + suffix); !os.IsNotExist(err) {
+			t.Fatalf("live sidecar %s survived restore: %v", suffix, err)
+		}
+	}
+}
+
 func TestPrepareRestoreRejectsWithoutTouchingDatabase(t *testing.T) {
 	t.Parallel()
 	dir, dbPath, db, manager := setup(t)

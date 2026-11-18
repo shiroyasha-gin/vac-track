@@ -214,8 +214,13 @@ func (s *UsageService) updateInTx(ctx context.Context, q generated.Querier, inpu
 	}
 	if !allowAppointmentMove {
 		linkedAppointment, err := q.GetAppointmentByUsageEntryID(ctx, sql.NullInt64{Int64: original.ID, Valid: true})
-		if err == nil && linkedAppointment.PatientID != input.PatientID {
-			return UsageResult{}, domain.NewError(domain.CodeConflict, "patient", "لا يمكن نقل استخدام مرتبط بموعد إلى مريض آخر. ألغِ الاستخدام ثم أعد تسجيله إذا لزم.")
+		if err == nil {
+			if linkedAppointment.Status == appointmentScheduled {
+				return UsageResult{}, domain.NewError(domain.CodeConflict, "", "لا يمكن تعديل استخدام مرتبط بموعد قائم. عدّل الموعد بدلاً من ذلك.")
+			}
+			if linkedAppointment.PatientID != input.PatientID {
+				return UsageResult{}, domain.NewError(domain.CodeConflict, "patient", "لا يمكن نقل استخدام مرتبط بموعد إلى مريض آخر. ألغِ الاستخدام ثم أعد تسجيله إذا لزم.")
+			}
 		}
 		if err != nil && !errors.Is(err, sql.ErrNoRows) {
 			return UsageResult{}, err
@@ -300,7 +305,7 @@ func (s *UsageService) Void(ctx context.Context, input VoidUsageInput) (UsageRes
 	var result UsageResult
 	err = s.store.WithTx(ctx, func(q generated.Querier) error {
 		var err error
-		result, err = s.voidInTx(ctx, q, input.ID, reason)
+		result, err = s.voidInTx(ctx, q, input.ID, reason, false)
 		return err
 	})
 	if err != nil {
@@ -310,8 +315,10 @@ func (s *UsageService) Void(ctx context.Context, input VoidUsageInput) (UsageRes
 }
 
 // voidInTx cancels one usage entry inside an existing transaction. Appointment
-// edits call it when a vaccine line is removed.
-func (s *UsageService) voidInTx(ctx context.Context, q generated.Querier, id int64, reason string) (UsageResult, error) {
+// edits call it when a vaccine line is removed. allowAppointmentLink bypasses
+// the link guard for appointment-driven voids; the manual usage table must not
+// void a row a scheduled appointment still depends on.
+func (s *UsageService) voidInTx(ctx context.Context, q generated.Querier, id int64, reason string, allowAppointmentLink bool) (UsageResult, error) {
 	if id <= 0 {
 		return UsageResult{}, notFound("Usage entry")
 	}
@@ -321,6 +328,15 @@ func (s *UsageService) voidInTx(ctx context.Context, q generated.Querier, id int
 	}
 	if original.VoidedAt.Valid {
 		return UsageResult{}, domain.NewError(domain.CodeInvalidInput, "", "قيد الاستخدام هذا ملغى بالفعل.")
+	}
+	if !allowAppointmentLink {
+		linked, err := q.GetAppointmentByUsageEntryID(ctx, sql.NullInt64{Int64: original.ID, Valid: true})
+		if err == nil && linked.Status == appointmentScheduled {
+			return UsageResult{}, domain.NewError(domain.CodeConflict, "", "لا يمكن إلغاء استخدام مرتبط بموعد قائم. ألغِ الموعد أو عدّله بدلاً من ذلك.")
+		}
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return UsageResult{}, err
+		}
 	}
 	inv, err := requireInitializedOpen(ctx, q, original.VaccineID, original.Month)
 	if err != nil {

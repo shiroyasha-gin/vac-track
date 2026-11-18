@@ -46,6 +46,9 @@ const (
 	maxLoginFailures = 5
 	loginBlockBase   = 30 * time.Second
 	loginBlockMax    = 5 * time.Minute
+
+	// idleLockTimeout mirrors IDLE_LOCK_MS in frontend/src/App.tsx.
+	idleLockTimeout = 20 * time.Minute
 )
 
 // Login verifies local credentials and starts an in-memory session. The seeded
@@ -72,6 +75,7 @@ func (a *App) Login(username, password string) (AuthStateDTO, error) {
 	a.loginFailures = 0
 	a.loginBlockedUntil = time.Time{}
 	a.session = &user
+	a.lastActivity = now
 	return authState(a.session), nil
 }
 
@@ -149,6 +153,11 @@ func (a *App) authReadyLocked() error {
 	if a.session == nil {
 		return domain.NewError(domain.CodeUnauthenticated, "", "يجب تسجيل الدخول للمتابعة.")
 	}
+	now := a.now()
+	if now.Sub(a.lastActivity) > idleLockTimeout {
+		a.session = nil
+		return domain.NewError(domain.CodeUnauthenticated, "", "قُفل التطبيق بعد فترة خمول. سجّل الدخول من جديد.")
+	}
 	ctx, cancel := a.opContext()
 	defer cancel()
 	fresh, err := a.services.Users.GetSessionUser(ctx, a.session.ID)
@@ -161,6 +170,7 @@ func (a *App) authReadyLocked() error {
 	}
 	fresh.UsingDefaultPassword = a.session.UsingDefaultPassword
 	a.session = &fresh
+	a.lastActivity = now
 	return nil
 }
 

@@ -419,7 +419,7 @@ func (s *AppointmentService) Update(ctx context.Context, input UpdateAppointment
 		}
 		for _, candidates := range existingByVaccine {
 			for _, old := range candidates {
-				if _, err := s.usage.voidInTx(ctx, q, old.UsageEntryID.Int64, voidReason); err != nil {
+				if _, err := s.usage.voidInTx(ctx, q, old.UsageEntryID.Int64, voidReason, true); err != nil {
 					return err
 				}
 			}
@@ -504,7 +504,10 @@ func (s *AppointmentService) Complete(ctx context.Context, input CompleteAppoint
 		if patient.IsArchived == 1 {
 			return domain.NewError(domain.CodeArchived, "patient", "لا يمكن إكمال موعد لمريض مؤرشف.")
 		}
-		items0, _ := q.ListAppointmentItemsByAppointment(ctx, input.ID)
+		items0, err := q.ListAppointmentItemsByAppointment(ctx, input.ID)
+		if err != nil {
+			return err
+		}
 		for _, it := range items0 {
 			v, err := q.GetVaccine(ctx, it.VaccineID)
 			if err != nil {
@@ -558,15 +561,26 @@ func (s *AppointmentService) Complete(ctx context.Context, input CompleteAppoint
 			return err
 		}
 		for _, item := range items {
-			if item.UsageEntryID.Valid {
-				entry, err := q.GetUsageEntry(ctx, item.UsageEntryID.Int64)
-				if err == nil {
-					inv, _ := requireInitializedOpen(ctx, q, entry.VaccineID, entry.Month)
-					usage, _ := q.SumActiveUsageForVaccineMonth(ctx, generated.SumActiveUsageForVaccineMonthParams{VaccineID: entry.VaccineID, Month: entry.Month})
-					balance, _ := domain.ComputeBalance(inv.OpeningBalance, inv.StockReceived, usage)
-					result.Usage = append(result.Usage, UsageResult{Entry: entry, Inventory: inv, UsageTotal: usage, Balance: balance})
-				}
+			if !item.UsageEntryID.Valid {
+				continue
 			}
+			entry, err := q.GetUsageEntry(ctx, item.UsageEntryID.Int64)
+			if err != nil {
+				return requireFound(err, "Usage entry")
+			}
+			inv, err := requireInitializedOpen(ctx, q, entry.VaccineID, entry.Month)
+			if err != nil {
+				return err
+			}
+			usage, err := q.SumActiveUsageForVaccineMonth(ctx, generated.SumActiveUsageForVaccineMonthParams{VaccineID: entry.VaccineID, Month: entry.Month})
+			if err != nil {
+				return err
+			}
+			balance, err := domain.ComputeBalance(inv.OpeningBalance, inv.StockReceived, usage)
+			if err != nil {
+				return err
+			}
+			result.Usage = append(result.Usage, UsageResult{Entry: entry, Inventory: inv, UsageTotal: usage, Balance: balance})
 		}
 		return s.record(ctx, q, audit.Event{
 			Type:       audit.EventAppointmentCompleted,
@@ -615,15 +629,18 @@ func (s *AppointmentService) Cancel(ctx context.Context, input CancelAppointment
 			return err
 		}
 		for _, item := range items {
-			if item.UsageEntryID.Valid {
-				if _, err := q.VoidUsageEntry(ctx, generated.VoidUsageEntryParams{
-					VoidedAt:   sql.NullString{String: now, Valid: true},
-					VoidReason: reason,
-					UpdatedAt:  now,
-					ID:         item.UsageEntryID.Int64,
-				}); err != nil {
-					return mapPersistenceError(err, "تعذر إلغاء قيد الاستخدام.")
-				}
+			if !item.UsageEntryID.Valid {
+				continue
+			}
+			entry, err := q.GetUsageEntry(ctx, item.UsageEntryID.Int64)
+			if err != nil {
+				return requireFound(err, "Usage entry")
+			}
+			if entry.VoidedAt.Valid {
+				continue
+			}
+			if _, err := s.usage.voidInTx(ctx, q, entry.ID, reason, true); err != nil {
+				return err
 			}
 		}
 		return s.record(ctx, q, audit.Event{
@@ -649,12 +666,13 @@ func (s *AppointmentService) List(ctx context.Context, filter AppointmentFilter)
 	return s.listViews(ctx, normalized, 0, 0, 500)
 }
 
-// ForPatient returns the patient's complete appointment history.
+// ForPatient returns the patient's appointment history. The limit is high
+// because the patient file summarizes the full history, not one screen.
 func (s *AppointmentService) ForPatient(ctx context.Context, patientID int64) ([]AppointmentView, error) {
 	if patientID <= 0 {
 		return nil, notFound("Patient")
 	}
-	return s.listViews(ctx, AppointmentFilter{}, patientID, 0, 200)
+	return s.listViews(ctx, AppointmentFilter{}, patientID, 0, 2000)
 }
 
 // Get returns one joined appointment row.

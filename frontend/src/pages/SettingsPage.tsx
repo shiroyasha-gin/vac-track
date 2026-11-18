@@ -90,6 +90,10 @@ export function SettingsPage({
   }, [settings.data]);
 
   const saveThreshold = async () => {
+    if (threshold.trim() === '') {
+      notify('أدخل حداً صحيحاً بين 0 و1,000,000. القيمة صفر تعطل التنبيهات.', 'error');
+      return;
+    }
     const value = Number(threshold);
     if (!Number.isInteger(value) || value < 0 || value > 1_000_000) {
       notify('أدخل حداً صحيحاً بين 0 و1,000,000. القيمة صفر تعطل التنبيهات.', 'error');
@@ -233,8 +237,9 @@ export function SettingsPage({
                 action={<BellRing className="h-4 w-4 text-slate-500" />}
               />
               <div className="space-y-4 p-4">
-                <Field label="الحد (جرعات)" hint="استخدم 0 لتعطيل التنبيهات.">
+                <Field label="الحد (جرعات)" htmlFor="low-stock-threshold" hint="استخدم 0 لتعطيل التنبيهات.">
                   <Input
+                    id="low-stock-threshold"
                     type="number"
                     min={0}
                     max={1_000_000}

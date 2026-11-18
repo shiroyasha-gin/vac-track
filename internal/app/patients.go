@@ -1,6 +1,8 @@
 package app
 
 import (
+	"time"
+
 	"vaccineshit/internal/service"
 )
 
@@ -145,12 +147,13 @@ func (a *App) PatientDetail(patientID int64) (PatientDetailDTO, error) {
 	summary.VaccineCount = len(vaccines)
 
 	appointments := make([]AppointmentDTO, 0, len(appointmentItems))
+	today := time.Now().UTC().Format("2006-01-02")
 	for _, item := range appointmentItems {
 		appointments = append(appointments, appointmentDTO(item))
 		switch item.Status {
 		case "scheduled":
 			summary.ScheduledAppointments++
-			if summary.NextAppointmentOn == "" {
+			if summary.NextAppointmentOn == "" && item.ScheduledOn >= today {
 				summary.NextAppointmentOn = item.ScheduledOn
 			}
 		case "completed":

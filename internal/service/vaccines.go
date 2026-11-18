@@ -122,7 +122,7 @@ func (s *VaccineService) Update(ctx context.Context, id int64, input VaccineInpu
 		}
 		nameCheck, err := q.GetVaccineByName(ctx, normalized.Name)
 		if err == nil && nameCheck.ID != id {
-			return domainConflict("A vaccine with this name already exists.")
+			return domainConflict("يوجد لقاح بهذا الاسم مسبقاً.")
 		}
 		if err != nil && !errors.Is(err, sql.ErrNoRows) {
 			return err

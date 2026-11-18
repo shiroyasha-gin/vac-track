@@ -73,12 +73,12 @@ function pad2(value: number): string {
 
 export function todayISO(): string {
   const now = new Date();
-  return `${now.getFullYear()}-${pad2(now.getMonth() + 1)}-${pad2(now.getDate())}`;
+  return `${now.getUTCFullYear()}-${pad2(now.getUTCMonth() + 1)}-${pad2(now.getUTCDate())}`;
 }
 
 export function currentMonth(): string {
   const now = new Date();
-  return `${now.getFullYear()}-${pad2(now.getMonth() + 1)}`;
+  return `${now.getUTCFullYear()}-${pad2(now.getUTCMonth() + 1)}`;
 }
 
 export function parseMonth(month: string): { year: number; month: number } {

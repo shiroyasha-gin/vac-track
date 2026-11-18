@@ -279,8 +279,9 @@ export function VaccinesPage() {
         {form ? (
           <div className="space-y-4">
             {formError ? <Alert tone="danger">{formError}</Alert> : null}
-            <Field label="اسم اللقاح" required>
+            <Field label="اسم اللقاح" htmlFor="vaccine-name" required>
               <Input
+                id="vaccine-name"
                 value={form.name}
                 maxLength={120}
                 autoFocus
@@ -289,16 +290,18 @@ export function VaccinesPage() {
               />
             </Field>
             <div className="grid grid-cols-2 gap-3">
-              <Field label="رمز مختصر" hint="اختياري. يُحفظ محلياً ويظهر في الجدول الشهري.">
+              <Field label="رمز مختصر" htmlFor="vaccine-code" hint="اختياري. يُحفظ محلياً ويظهر في الجدول الشهري.">
                 <Input
+                  id="vaccine-code"
                   value={form.code}
                   maxLength={40}
                   onChange={(event) => setForm({ ...form, code: event.target.value })}
                   placeholder="مثال: FLU"
                 />
               </Field>
-              <Field label="الفئة" hint="تجميع اختياري مثل الروتيني أو السفر.">
+              <Field label="الفئة" htmlFor="vaccine-category" hint="تجميع اختياري مثل الروتيني أو السفر.">
                 <Input
+                  id="vaccine-category"
                   value={form.category}
                   maxLength={60}
                   onChange={(event) => setForm({ ...form, category: event.target.value })}
@@ -306,16 +309,18 @@ export function VaccinesPage() {
                 />
               </Field>
             </div>
-            <Field label="الوحدة" required hint="الكميات أعداد صحيحة دائماً. استخدم وحدة مثل جرعة أو عبوة.">
+            <Field label="الوحدة" htmlFor="vaccine-unit" required hint="الكميات أعداد صحيحة دائماً. استخدم وحدة مثل جرعة أو عبوة.">
               <Input
+                id="vaccine-unit"
                 value={form.unit}
                 maxLength={20}
                 onChange={(event) => setForm({ ...form, unit: event.target.value })}
                 placeholder="جرعة"
               />
             </Field>
-            <Field label="وصف محلي" hint="لا يُدرج أبداً في الإحصائيات العامة.">
+            <Field label="وصف محلي" htmlFor="vaccine-description" hint="لا يُدرج أبداً في الإحصائيات العامة.">
               <Textarea
+                id="vaccine-description"
                 value={form.description}
                 maxLength={500}
                 onChange={(event) => setForm({ ...form, description: event.target.value })}

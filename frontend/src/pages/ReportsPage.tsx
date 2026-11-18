@@ -162,7 +162,7 @@ export function ReportsPage() {
   const now = new Date();
   const elapsedDays =
     month === currentMonth()
-      ? Math.min(now.getDate(), daily.length)
+      ? Math.min(now.getUTCDate(), daily.length)
       : month < currentMonth()
         ? daily.length
         : 0;
@@ -260,7 +260,7 @@ export function ReportsPage() {
         <IconButton label="تحديث التقارير" onClick={bundle.reload}>
           <RefreshCw className="h-4 w-4" />
         </IconButton>
-        <Button variant="outline" icon={<Printer className="h-4 w-4" />} onClick={printReport} disabled={!report}>
+        <Button variant="outline" icon={<Printer className="h-4 w-4" />} onClick={printReport} disabled={!report || report.month !== month}>
           طباعة / حفظ PDF
         </Button>
         <Button
@@ -282,7 +282,7 @@ export function ReportsPage() {
 
       <InlineError message={bundle.error} />
 
-      {bundle.loading && !bundle.data ? (
+      {bundle.loading || !report || report.month !== month ? (
         <Card>
           <Spinner label="جارٍ حساب الإحصائيات المحلية…" />
         </Card>

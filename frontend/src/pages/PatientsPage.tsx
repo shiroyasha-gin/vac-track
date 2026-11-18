@@ -57,6 +57,14 @@ export function PatientsPage() {
     setOffset(0);
   }, [debouncedQuery, includeArchived]);
 
+  // Clamp after an archive/delete shrinks the result set so paging cannot get
+  // stuck past the last page with no controls rendered.
+  useEffect(() => {
+    if (!patients.loading && patients.data && patients.data.items.length === 0 && offset > 0) {
+      setOffset(Math.max(0, Math.floor((patients.data.total - 1) / PAGE_SIZE) * PAGE_SIZE));
+    }
+  }, [patients.loading, patients.data, offset]);
+
   const [form, setForm] = useState<PatientForm | null>(null);
   const [formError, setFormError] = useState('');
   const [saving, setSaving] = useState(false);
@@ -240,10 +248,10 @@ action={
           </div>
         )}
 
-        {total > PAGE_SIZE ? (
+        {total > PAGE_SIZE || offset > 0 ? (
           <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-700/60 px-3 py-2.5">
             <span className="text-[11px] text-slate-500">
-              عرض {formatInteger(offset + 1)}–{formatInteger(Math.min(offset + items.length, total))} من{' '}
+              عرض {formatInteger(Math.min(offset + 1, total))}–{formatInteger(Math.min(offset + items.length, total))} من{' '}
               {formatInteger(total)}
             </span>
             <div className="flex items-center gap-1.5">
@@ -287,8 +295,9 @@ size="sm"
         {form ? (
           <div className="space-y-4">
             {formError ? <Alert tone="danger">{formError}</Alert> : null}
-            <Field label="الاسم الكامل" required>
+            <Field label="الاسم الكامل" htmlFor="patient-full-name" required>
               <Input
+                id="patient-full-name"
                 value={form.fullName}
                 maxLength={120}
                 autoFocus
@@ -298,9 +307,11 @@ size="sm"
             </Field>
             <Field
               label="رمز المريض"
+              htmlFor="patient-code"
               hint="معرّف محلي اختياري. لا تُعد استخدام أرقام الهوية الوطنية إلا إذا تطلبت سياستك المحلية ذلك."
             >
               <Input
+                id="patient-code"
                 value={form.patientCode}
                 maxLength={40}
                 onChange={(event) => setForm({ ...form, patientCode: event.target.value })}

@@ -250,14 +250,26 @@ func (p *RestorePreparation) CommitAfterClose() error {
 	if p.committed {
 		return errors.New("restore was already committed")
 	}
-	_ = os.Remove(p.dbPath + "-wal")
-	_ = os.Remove(p.dbPath + "-shm")
 	recovery := filepath.Join(p.recoveryDir, "pre-restore-"+time.Now().UTC().Format("20060102T150405Z")+".db")
 	if err := os.Rename(p.dbPath, recovery); err != nil {
 		return fmt.Errorf("preserve current database: %w", err)
 	}
+	// Move the sidecars only after the main file is safely moved; if the rename
+	// fails, the live database and its WAL must stay untouched.
+	for _, suffix := range []string{"-wal", "-shm"} {
+		if err := os.Rename(p.dbPath+suffix, recovery+suffix); err != nil && !os.IsNotExist(err) {
+			for _, undo := range []string{"-wal", "-shm"} {
+				_ = os.Rename(recovery+undo, p.dbPath+undo)
+			}
+			_ = os.Rename(recovery, p.dbPath)
+			return fmt.Errorf("preserve database sidecar %s: %w", suffix, err)
+		}
+	}
 	if err := os.Rename(p.stagingPath, p.dbPath); err != nil {
 		// Put the original database back immediately.
+		for _, suffix := range []string{"-wal", "-shm"} {
+			_ = os.Rename(recovery+suffix, p.dbPath+suffix)
+		}
 		if restoreErr := os.Rename(recovery, p.dbPath); restoreErr != nil {
 			return fmt.Errorf("install restored database: %w (original remains at %s; recovery failed: %v)", err, recovery, restoreErr)
 		}
@@ -284,6 +296,9 @@ func (p *RestorePreparation) Rollback() error {
 	_ = os.Remove(p.dbPath + "-shm")
 	if err := os.Rename(p.recoveryPath, p.dbPath); err != nil {
 		return fmt.Errorf("restore original database (original at %s): %w", p.recoveryPath, err)
+	}
+	for _, suffix := range []string{"-wal", "-shm"} {
+		_ = os.Rename(p.recoveryPath+suffix, p.dbPath+suffix)
 	}
 	p.committed = false
 	return nil

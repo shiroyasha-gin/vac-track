@@ -51,6 +51,10 @@ type App struct {
 
 	session *service.SessionUser
 
+	// lastActivity drives the server-side idle lock; the frontend timer is only
+	// cosmetic and a direct binding call must still expire.
+	lastActivity time.Time
+
 	fallbackDataDir func() (string, error)
 
 	loginFailures     int

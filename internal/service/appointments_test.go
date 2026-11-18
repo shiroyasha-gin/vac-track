@@ -178,6 +178,94 @@ func TestAppointmentCancelRequiresReasonAndDoesNotTouchStock(t *testing.T) {
 	}
 }
 
+func TestAppointmentCancelRejectsClosedMonth(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	vaccine := f.vaccine("Rabies")
+	patient := f.patient("Synthetic Appointment Patient Closed")
+	f.initInventory(vaccine.ID, "2026-11", 10, 0)
+	appointment := createTestAppointment(f, patient.ID, vaccine.ID, "2026-11-24", 1)
+	if _, err := f.svc.Inventory.CloseMonth(f.ctx, "2026-11"); err != nil {
+		t.Fatal(err)
+	}
+
+	_, err := f.svc.Appointments.Cancel(f.ctx, CancelAppointmentInput{
+		ID: appointment.ID, Reason: "Patient called to reschedule",
+	})
+	if !domain.IsCode(err, domain.CodeMonthClosed) {
+		t.Fatalf("closed-month cancel error = %v, want closed month", err)
+	}
+	current, err := f.db.Queries().GetAppointment(f.ctx, appointment.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if current.Status != appointmentScheduled {
+		t.Fatalf("appointment status = %q, want scheduled", current.Status)
+	}
+}
+
+func TestUsageVoidRejectsScheduledAppointmentLink(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	vaccine := f.vaccine("Typhoid")
+	patient := f.patient("Synthetic Appointment Patient Linked")
+	f.initInventory(vaccine.ID, "2026-11", 10, 0)
+	appointment := createTestAppointment(f, patient.ID, vaccine.ID, "2026-11-25", 1)
+	items, err := f.db.Queries().ListAppointmentItemsByAppointment(f.ctx, appointment.ID)
+	if err != nil || len(items) != 1 || !items[0].UsageEntryID.Valid {
+		t.Fatalf("appointment items = %+v, err = %v", items, err)
+	}
+
+	_, err = f.svc.Usage.Void(f.ctx, VoidUsageInput{
+		ID: items[0].UsageEntryID.Int64, Reason: "wrong entry",
+	})
+	if !domain.IsCode(err, domain.CodeConflict) {
+		t.Fatalf("linked void error = %v, want conflict", err)
+	}
+	entry, err := f.db.Queries().GetUsageEntry(f.ctx, items[0].UsageEntryID.Int64)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if entry.VoidedAt.Valid {
+		t.Fatal("linked usage entry was voided")
+	}
+}
+
+func TestUsageUpdateRejectsScheduledAppointmentLink(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	vaccine := f.vaccine("Cholera")
+	patient := f.patient("Synthetic Appointment Patient Linked Edit")
+	f.initInventory(vaccine.ID, "2026-11", 10, 0)
+	appointment := createTestAppointment(f, patient.ID, vaccine.ID, "2026-11-26", 1)
+	items, err := f.db.Queries().ListAppointmentItemsByAppointment(f.ctx, appointment.ID)
+	if err != nil || len(items) != 1 || !items[0].UsageEntryID.Valid {
+		t.Fatalf("appointment items = %+v, err = %v", items, err)
+	}
+	entry, err := f.db.Queries().GetUsageEntry(f.ctx, items[0].UsageEntryID.Int64)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	_, err = f.svc.Usage.Update(f.ctx, UpdateUsageInput{
+		ID:             entry.ID,
+		PatientID:      entry.PatientID,
+		AdministeredOn: entry.AdministeredOn,
+		Quantity:       entry.Quantity + 1,
+		Note:           entry.Note,
+	})
+	if !domain.IsCode(err, domain.CodeConflict) {
+		t.Fatalf("linked update error = %v, want conflict", err)
+	}
+	unchanged, err := f.db.Queries().GetUsageEntry(f.ctx, entry.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if unchanged.Quantity != entry.Quantity {
+		t.Fatalf("linked usage quantity = %d, want %d", unchanged.Quantity, entry.Quantity)
+	}
+}
+
 func TestAppointmentScheduledForArchivedPatientRollsBackCompletion(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)

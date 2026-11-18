@@ -67,6 +67,32 @@ func TestDataOperationsRequireLogin(t *testing.T) {
 	mustOK(t, app.CreatePatient(PatientInputDTO{FullName: "Allowed"}))
 }
 
+func TestIdleLockExpiresSession(t *testing.T) {
+	app := newAppAt(t.TempDir(), "test")
+	t.Cleanup(func() { app.Shutdown(context.Background()) })
+	if app.initErr != nil {
+		t.Fatalf("startup: %v", app.initErr)
+	}
+	base := time.Date(2026, time.November, 15, 12, 0, 0, 0, time.UTC)
+	app.now = func() time.Time { return base }
+	if _, err := app.Login(service.DefaultAdminUsername, service.DefaultAdminPassword); err != nil {
+		t.Fatalf("login: %v", err)
+	}
+
+	app.now = func() time.Time { return base.Add(idleLockTimeout - time.Second) }
+	if status := app.AuthStatus(); !status.Authenticated {
+		t.Fatalf("session locked before timeout: %+v", status)
+	}
+	// Activity is sliding: the last check reset the timer.
+	app.now = func() time.Time { return base.Add(2*idleLockTimeout + time.Second) }
+	if status := app.AuthStatus(); status.Authenticated {
+		t.Fatalf("session survived idle timeout: %+v", status)
+	}
+	if _, err := app.ListVaccines(false); !domain.IsCode(err, domain.CodeUnauthenticated) {
+		t.Fatalf("ListVaccines after idle lock = %v, want unauthenticated", err)
+	}
+}
+
 func TestChangePasswordUpdatesSessionAndCredentials(t *testing.T) {
 	app := newAppAt(t.TempDir(), "test")
 	t.Cleanup(func() { app.Shutdown(context.Background()) })

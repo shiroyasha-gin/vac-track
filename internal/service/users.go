@@ -328,15 +328,15 @@ func (s *UserService) Update(ctx context.Context, actorID, id int64, input Accou
 	if actorID == id && !input.Active {
 		return Account{}, domainInvalid("لا يمكنك تعطيل الحساب الذي تستخدمه الآن.")
 	}
-	existing, err := s.store.Queries().GetUser(ctx, id)
-	if err != nil {
-		return Account{}, requireFound(err, "User")
-	}
-	if err := s.guardLastAdmin(ctx, existing, role, input.Active); err != nil {
-		return Account{}, err
-	}
 	var updated generated.User
 	if err := s.store.WithTx(ctx, func(q generated.Querier) error {
+		existing, err := q.GetUser(ctx, id)
+		if err != nil {
+			return requireFound(err, "User")
+		}
+		if err := s.guardLastAdmin(ctx, q, existing, role, input.Active); err != nil {
+			return err
+		}
 		updated, err = q.UpdateUser(ctx, generated.UpdateUserParams{
 			DisplayName: display,
 			Role:        role,
@@ -414,14 +414,14 @@ func (s *UserService) ResetPassword(ctx context.Context, id int64, password stri
 	return account(updated), nil
 }
 
-func (s *UserService) guardLastAdmin(ctx context.Context, existing generated.User, nextRole string, nextActive bool) error {
+func (s *UserService) guardLastAdmin(ctx context.Context, q generated.Querier, existing generated.User, nextRole string, nextActive bool) error {
 	if existing.Role != "admin" || existing.IsActive != 1 {
 		return nil
 	}
 	if nextRole == "admin" && nextActive {
 		return nil
 	}
-	count, err := s.store.Queries().CountActiveAdmins(ctx)
+	count, err := q.CountActiveAdmins(ctx)
 	if err != nil {
 		return err
 	}

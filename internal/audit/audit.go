@@ -47,7 +47,6 @@ const (
 
 	EventPublicationPublished   = "publication.published"
 	EventPublicationUnpublished = "publication.unpublished"
-	EventPublicationFailed      = "publication.failed"
 
 	EventSettingsUpdated = "settings.updated"
 	EventExportCompleted = "export.completed"

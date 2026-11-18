@@ -128,6 +128,8 @@ export function PatientDetailPage() {
         ) : null}
       </PageHeader>
 
+      <InlineError message={detail.error} />
+
       {patient.archived ? (
         <Alert tone="warning" className="mb-4" title="ملف مؤرشف">
           هذا المريض مؤرشف. يبقى سجل الجرعات والمواعيد متاحاً للقراءة، لكن لا يمكن حجز موعد جديد.

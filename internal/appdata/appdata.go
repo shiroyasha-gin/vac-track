@@ -183,7 +183,7 @@ func MigrateLegacyData(target string) (bool, error) {
 			} else if !os.IsNotExist(err) {
 				return copied, fmt.Errorf("inspect migration destination %s: %w", destination, err)
 			}
-			if err := os.CopyFS(destination, os.DirFS(source)); err != nil {
+			if err := copyPrivateTree(source, destination); err != nil {
 				return copied, fmt.Errorf("copy %s to %s: %w", source, destination, err)
 			}
 			copied = true
@@ -229,6 +229,25 @@ func hasDatabase(dir string) bool {
 		}
 	}
 	return false
+}
+
+// copyPrivateTree copies a legacy directory with the same 0700/0600 modes the
+// app uses for its own data; os.CopyFS would inherit the umask instead.
+func copyPrivateTree(source, destination string) error {
+	return filepath.WalkDir(source, func(path string, entry os.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		relative, err := filepath.Rel(source, path)
+		if err != nil {
+			return err
+		}
+		target := filepath.Join(destination, relative)
+		if entry.IsDir() {
+			return os.MkdirAll(target, 0o700)
+		}
+		return copyPrivateFile(path, target)
+	})
 }
 
 func copyPrivateFile(source, destination string) error {
